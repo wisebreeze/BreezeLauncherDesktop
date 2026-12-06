@@ -1,0 +1,287 @@
+name: 'Release on publish'
+
+# Triggered when a GitHub Release is published (user clicks "Publish
+# release" in the GitHub UI). At that point the release body (changelog)
+# is already authored and the tag already exists, so the workflow can
+# safely read the body and attach the desktop binaries.
+#
+# Flow:
+#   1. Download all platform binaries from the `artifact` rolling
+#      release on THIS repo and attach them to the newly published
+#      versioned release.
+#   2. Use the release body (Markdown, authored by the maintainer
+#      when creating the release) as the changelog. Save it to
+#      config/changeLog/<version>.md and commit to main.
+#   3. Compute each binary's size and regenerate config/update.json
+#      with the new version / size / download URLs / changelog URL.
+#      Commit to main.
+#   4. The existing sync-to-gitee.yml workflow picks up the config/
+#      push and mirrors update.json + changeLog/*.md to Gitee.
+#
+# Tag scheme: v<version> (e.g. v0.2.0). The version name is the tag
+# without the leading 'v'.
+#
+# Required secrets:
+#   GITHUB_TOKEN  - auto-provided, used for gh release / git push.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish (e.g. v0.2.0). Release must already exist.'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-on-publish
+  cancel-in-progress: false
+
+env:
+  ARTIFACT_RELEASE_TAG: artifact
+  # Asset names on the artifact rolling release (set by build.yml).
+  ASSET_WINDOWS_PORTABLE: BreezeLauncher.exe
+  ASSET_WINDOWS_SETUP: BreezeLauncher-Setup.exe
+  ASSET_LINUX_APPIMAGE: BreezeLauncher-x86_64.AppImage
+  ASSET_LINUX_DEB: breeze.deb
+  ASSET_LINUX_RPM: breeze.rpm
+  ASSET_MACOS_ARM64: BreezeLauncher-arm64.dmg
+  ASSET_MACOS_X64: BreezeLauncher-x64.dmg
+
+jobs:
+  release:
+    # Skip the `artifact` release — it is a rolling release maintained by
+    # the Desktop CI workflow (latest build binaries), not a versioned
+    # release.
+    if: github.event.release.tag_name != 'artifact'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Resolve tag
+        id: tag
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [ -n "${{ inputs.tag }}" ]; then
+            TAG="${{ inputs.tag }}"
+          elif [ -n "$RELEASE_TAG" ]; then
+            TAG="$RELEASE_TAG"
+          else
+            echo "::error::Could not determine release tag (not a release event and no manual tag input)."
+            exit 1
+          fi
+          echo "tag=$TAG" >> $GITHUB_OUTPUT
+          # Strip leading 'v' to get version name (v0.2.0 -> 0.2.0)
+          VERSION_NAME="${TAG#v}"
+          echo "version_name=$VERSION_NAME" >> $GITHUB_OUTPUT
+          echo "Resolved tag=$TAG version_name=$VERSION_NAME"
+
+      - name: Checkout this repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Configure git identity
+        run: |
+          git config user.name "wisebreeze"
+          git config user.email "109904206+wisebreeze@users.noreply.github.com"
+
+      - name: Fetch release body (changelog)
+        id: release_body
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.tag.outputs.tag }}"
+          # Read the release body. If the release was created without a
+          # body, fall back to the tag's annotation message.
+          BODY=$(gh release view "$TAG" --repo "${{ github.repository }}" --json body -q .body 2>/dev/null || true)
+          if [ -z "$BODY" ] || [ "$BODY" = "null" ]; then
+            BODY=$(git tag -l --format='%(contents:body)' "$TAG")
+          fi
+          if [ -z "$BODY" ]; then
+            echo "::error::No release body found for tag $TAG. Create the release with changelog content as the body."
+            exit 1
+          fi
+          # Strip a leading top-level heading (e.g. "# 0.2.0") — the
+          # release already has its own title, so a duplicate H1 in the
+          # body is redundant.
+          BODY=$(printf '%s' "$BODY" | sed -E '1{/^# .+$/d}')
+          printf '%s' "$BODY" > /tmp/changelog.md
+          echo "Changelog length: $(wc -c < /tmp/changelog.md) bytes"
+          echo "has_body=true" >> $GITHUB_OUTPUT
+
+      - name: Download binaries from artifact release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/assets
+          gh release download "${{ env.ARTIFACT_RELEASE_TAG }}" \
+            --repo "${{ github.repository }}" \
+            --pattern "*.exe" \
+            --pattern "*.AppImage" \
+            --pattern "*.deb" \
+            --pattern "*.rpm" \
+            --pattern "*.dmg" \
+            --dir /tmp/assets
+          echo "=== Downloaded assets ==="
+          ls -la /tmp/assets/
+
+      - name: Attach binaries to the tag's release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.tag.outputs.tag }}"
+          for f in /tmp/assets/*; do
+            NAME=$(basename "$f")
+            # Clobber any previously uploaded asset with the same name.
+            gh release delete-asset "$TAG" "$NAME" \
+              --repo "${{ github.repository }}" 2>/dev/null || true
+            gh release upload "$TAG" "$f" \
+              --repo "${{ github.repository }}" --clobber
+            echo "Attached $NAME to release $TAG"
+          done
+
+      - name: Compute asset sizes
+        id: sizes
+        run: |
+          get_size() {
+            local f="/tmp/assets/$1"
+            if [ -f "$f" ]; then
+              stat -c%s "$f"
+            else
+              echo "0"
+            fi
+          }
+          echo "win_portable=$(get_size ${{ env.ASSET_WINDOWS_PORTABLE }})" >> $GITHUB_OUTPUT
+          echo "win_setup=$(get_size ${{ env.ASSET_WINDOWS_SETUP }})" >> $GITHUB_OUTPUT
+          echo "linux_appimage=$(get_size ${{ env.ASSET_LINUX_APPIMAGE }})" >> $GITHUB_OUTPUT
+          echo "linux_deb=$(get_size ${{ env.ASSET_LINUX_DEB }})" >> $GITHUB_OUTPUT
+          echo "linux_rpm=$(get_size ${{ env.ASSET_LINUX_RPM }})" >> $GITHUB_OUTPUT
+          echo "macos_arm64=$(get_size ${{ env.ASSET_MACOS_ARM64 }})" >> $GITHUB_OUTPUT
+          echo "macos_x64=$(get_size ${{ env.ASSET_MACOS_X64 }})" >> $GITHUB_OUTPUT
+
+      - name: Write changelog file
+        run: |
+          mkdir -p config/changeLog
+          cp /tmp/changelog.md "config/changeLog/${{ steps.tag.outputs.version_name }}.md"
+          echo "Wrote config/changeLog/${{ steps.tag.outputs.version_name }}.md"
+
+      - name: Regenerate update.json
+        run: |
+          VERSION="${{ steps.tag.outputs.version_name }}"
+          TAG="${{ steps.tag.outputs.tag }}"
+          REPO="${{ github.repository }}"
+          BASE_URL="https://github.com/${REPO}/releases/download/${TAG}"
+          CHANGELOG_URL="https://gitee.com/wisebreeze/BreezeLauncherApp/raw/main/pc/changeLog/${VERSION}.md"
+
+          # Preserve forceUpdate / forceUpdateBelowVersionCode from the
+          # existing update.json if present (so a release does not
+          # silently clear a force-update floor). Default to false / 0.
+          FORCE_UPDATE="false"
+          FORCE_BELOW="0"
+          if [ -f config/update.json ]; then
+            FORCE_UPDATE=$(python3 -c "import json;print(str(json.load(open('config/update.json')).get('forceUpdate', False)).lower())" 2>/dev/null || echo "false")
+            FORCE_BELOW=$(python3 -c "import json;print(json.load(open('config/update.json')).get('forceUpdateBelowVersionCode', 0))" 2>/dev/null || echo "0")
+          fi
+
+          WIN_PORTABLE_SIZE="${{ steps.sizes.outputs.win_portable }}"
+          WIN_SETUP_SIZE="${{ steps.sizes.outputs.win_setup }}"
+          LINUX_APPIMAGE_SIZE="${{ steps.sizes.outputs.linux_appimage }}"
+          LINUX_DEB_SIZE="${{ steps.sizes.outputs.linux_deb }}"
+          LINUX_RPM_SIZE="${{ steps.sizes.outputs.linux_rpm }}"
+          MACOS_ARM64_SIZE="${{ steps.sizes.outputs.macos_arm64 }}"
+          MACOS_X64_SIZE="${{ steps.sizes.outputs.macos_x64 }}"
+
+          cat > config/update.json <<EOF
+          {
+            "version": "$VERSION",
+            "versionCode": 1,
+            "forceUpdate": $FORCE_UPDATE,
+            "forceUpdateBelowVersionCode": $FORCE_BELOW,
+            "platforms": {
+              "windows-x64": {
+                "download": "${BASE_URL}/${{ env.ASSET_WINDOWS_PORTABLE }}",
+                "size": $WIN_PORTABLE_SIZE
+              },
+              "windows-x64-setup": {
+                "download": "${BASE_URL}/${{ env.ASSET_WINDOWS_SETUP }}",
+                "size": $WIN_SETUP_SIZE
+              },
+              "linux-x64-appimage": {
+                "download": "${BASE_URL}/${{ env.ASSET_LINUX_APPIMAGE }}",
+                "size": $LINUX_APPIMAGE_SIZE
+              },
+              "linux-x64-deb": {
+                "download": "${BASE_URL}/${{ env.ASSET_LINUX_DEB }}",
+                "size": $LINUX_DEB_SIZE
+              },
+              "linux-x64-rpm": {
+                "download": "${BASE_URL}/${{ env.ASSET_LINUX_RPM }}",
+                "size": $LINUX_RPM_SIZE
+              },
+              "macos-arm64": {
+                "download": "${BASE_URL}/${{ env.ASSET_MACOS_ARM64 }}",
+                "size": $MACOS_ARM64_SIZE
+              },
+              "macos-x64": {
+                "download": "${BASE_URL}/${{ env.ASSET_MACOS_X64 }}",
+                "size": $MACOS_X64_SIZE
+              }
+            },
+            "changeLog": "$CHANGELOG_URL"
+          }
+          EOF
+          echo "--- config/update.json ---"
+          cat config/update.json
+          # Validate JSON syntax before committing.
+          python3 -c "import json;json.load(open('config/update.json'))"
+
+      - name: Commit update manifest to main
+        run: |
+          git add config/update.json "config/changeLog/${{ steps.tag.outputs.version_name }}.md"
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "No changes to commit."
+            exit 0
+          fi
+          git commit -m "chore(update): bump manifest to ${{ steps.tag.outputs.version_name }}
+
+          - Attach desktop binaries to release ${{ steps.tag.outputs.tag }}
+          - Update changeLog/${{ steps.tag.outputs.version_name }}.md from release body
+          - Regenerate config/update.json with new download URLs and sizes"
+          # Checkout is at the tag (detached HEAD) for release events, so
+          # there is no local `main` branch to push. Rebase the manifest
+          # commit onto the latest remote main first — otherwise re-releasing
+          # an old tag (whose base is behind main) would be rejected as
+          # non-fast-forward. Then push the rebased HEAD to main.
+          git fetch origin main
+          git rebase origin/main
+          git push origin HEAD:main
+          echo "Pushed manifest to main"
+
+      - name: Summary
+        if: always()
+        run: |
+          echo "## Release ${{ steps.tag.outputs.tag }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "- Version: \`${{ steps.tag.outputs.version_name }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- Release: https://github.com/${{ github.repository }}/releases/tag/${{ steps.tag.outputs.tag }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Asset sizes" >> $GITHUB_STEP_SUMMARY
+          echo "| Platform | Asset | Size |" >> $GITHUB_STEP_SUMMARY
+          echo "|----------|-------|------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Windows portable | ${{ env.ASSET_WINDOWS_PORTABLE }} | ${{ steps.sizes.outputs.win_portable }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Windows setup | ${{ env.ASSET_WINDOWS_SETUP }} | ${{ steps.sizes.outputs.win_setup }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Linux AppImage | ${{ env.ASSET_LINUX_APPIMAGE }} | ${{ steps.sizes.outputs.linux_appimage }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Linux deb | ${{ env.ASSET_LINUX_DEB }} | ${{ steps.sizes.outputs.linux_deb }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Linux rpm | ${{ env.ASSET_LINUX_RPM }} | ${{ steps.sizes.outputs.linux_rpm }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| macOS arm64 | ${{ env.ASSET_MACOS_ARM64 }} | ${{ steps.sizes.outputs.macos_arm64 }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| macOS x64 | ${{ env.ASSET_MACOS_X64 }} | ${{ steps.sizes.outputs.macos_x64 }} |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Manifest" >> $GITHUB_STEP_SUMMARY
+          echo "- Gitee manifest: https://gitee.com/wisebreeze/BreezeLauncherApp/raw/main/pc/update.json" >> $GITHUB_STEP_SUMMARY
+          echo "- Gitee changelog: https://gitee.com/wisebreeze/BreezeLauncherApp/raw/main/pc/changeLog/${{ steps.tag.outputs.version_name }}.md" >> $GITHUB_STEP_SUMMARY
