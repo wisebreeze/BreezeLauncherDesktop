@@ -196,6 +196,18 @@ jobs:
         shell: bash
         run: wails3 task build OBFUSCATED=true GARBLE_ARGS="-literals -tiny"
 
+      - name: Verify main app build output
+        if: runner.os == 'Windows'
+        working-directory: BreezeLauncherPC
+        shell: bash
+        run: |
+          if [ ! -f bin/breeze.exe ]; then
+            echo "ERROR: bin/breeze.exe not found — the build step did not produce output"
+            ls -la bin/ 2>/dev/null || echo "(bin/ directory does not exist)"
+            exit 1
+          fi
+          echo "Found bin/breeze.exe: $(stat -c%s bin/breeze.exe) bytes"
+
       # Windows: build the custom Direct2D installer (BreezeInstaller.exe)
       # that embeds the portable breeze.exe as an LZMA-compressed payload.
       # Requires MSVC (cl.exe + rc.exe), which the windows-latest runner
