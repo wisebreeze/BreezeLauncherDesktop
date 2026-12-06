@@ -146,7 +146,7 @@ jobs:
             echo "Attached $NAME to release $TAG"
           done
 
-      - name: Compute asset sizes
+      - name: Compute asset sizes and MD5
         id: sizes
         run: |
           get_size() {
@@ -157,6 +157,14 @@ jobs:
               echo "0"
             fi
           }
+          get_md5() {
+            local f="/tmp/assets/$1"
+            if [ -f "$f" ]; then
+              md5sum "$f" | awk '{print $1}'
+            else
+              echo ""
+            fi
+          }
           echo "win_portable=$(get_size ${{ env.ASSET_WINDOWS_PORTABLE }})" >> $GITHUB_OUTPUT
           echo "win_setup=$(get_size ${{ env.ASSET_WINDOWS_SETUP }})" >> $GITHUB_OUTPUT
           echo "linux_appimage=$(get_size ${{ env.ASSET_LINUX_APPIMAGE }})" >> $GITHUB_OUTPUT
@@ -164,6 +172,13 @@ jobs:
           echo "linux_rpm=$(get_size ${{ env.ASSET_LINUX_RPM }})" >> $GITHUB_OUTPUT
           echo "macos_arm64=$(get_size ${{ env.ASSET_MACOS_ARM64 }})" >> $GITHUB_OUTPUT
           echo "macos_x64=$(get_size ${{ env.ASSET_MACOS_X64 }})" >> $GITHUB_OUTPUT
+          echo "win_portable_md5=$(get_md5 ${{ env.ASSET_WINDOWS_PORTABLE }})" >> $GITHUB_OUTPUT
+          echo "win_setup_md5=$(get_md5 ${{ env.ASSET_WINDOWS_SETUP }})" >> $GITHUB_OUTPUT
+          echo "linux_appimage_md5=$(get_md5 ${{ env.ASSET_LINUX_APPIMAGE }})" >> $GITHUB_OUTPUT
+          echo "linux_deb_md5=$(get_md5 ${{ env.ASSET_LINUX_DEB }})" >> $GITHUB_OUTPUT
+          echo "linux_rpm_md5=$(get_md5 ${{ env.ASSET_LINUX_RPM }})" >> $GITHUB_OUTPUT
+          echo "macos_arm64_md5=$(get_md5 ${{ env.ASSET_MACOS_ARM64 }})" >> $GITHUB_OUTPUT
+          echo "macos_x64_md5=$(get_md5 ${{ env.ASSET_MACOS_X64 }})" >> $GITHUB_OUTPUT
 
       - name: Write changelog file
         run: |
@@ -196,6 +211,13 @@ jobs:
           LINUX_RPM_SIZE="${{ steps.sizes.outputs.linux_rpm }}"
           MACOS_ARM64_SIZE="${{ steps.sizes.outputs.macos_arm64 }}"
           MACOS_X64_SIZE="${{ steps.sizes.outputs.macos_x64 }}"
+          WIN_PORTABLE_MD5="${{ steps.sizes.outputs.win_portable_md5 }}"
+          WIN_SETUP_MD5="${{ steps.sizes.outputs.win_setup_md5 }}"
+          LINUX_APPIMAGE_MD5="${{ steps.sizes.outputs.linux_appimage_md5 }}"
+          LINUX_DEB_MD5="${{ steps.sizes.outputs.linux_deb_md5 }}"
+          LINUX_RPM_MD5="${{ steps.sizes.outputs.linux_rpm_md5 }}"
+          MACOS_ARM64_MD5="${{ steps.sizes.outputs.macos_arm64_md5 }}"
+          MACOS_X64_MD5="${{ steps.sizes.outputs.macos_x64_md5 }}"
 
           cat > config/update.json <<EOF
           {
@@ -206,31 +228,38 @@ jobs:
             "platforms": {
               "windows-x64": {
                 "download": "${BASE_URL}/${{ env.ASSET_WINDOWS_PORTABLE }}",
-                "size": $WIN_PORTABLE_SIZE
+                "size": $WIN_PORTABLE_SIZE,
+                "md5": "$WIN_PORTABLE_MD5"
               },
               "windows-x64-setup": {
                 "download": "${BASE_URL}/${{ env.ASSET_WINDOWS_SETUP }}",
-                "size": $WIN_SETUP_SIZE
+                "size": $WIN_SETUP_SIZE,
+                "md5": "$WIN_SETUP_MD5"
               },
               "linux-x64-appimage": {
                 "download": "${BASE_URL}/${{ env.ASSET_LINUX_APPIMAGE }}",
-                "size": $LINUX_APPIMAGE_SIZE
+                "size": $LINUX_APPIMAGE_SIZE,
+                "md5": "$LINUX_APPIMAGE_MD5"
               },
               "linux-x64-deb": {
                 "download": "${BASE_URL}/${{ env.ASSET_LINUX_DEB }}",
-                "size": $LINUX_DEB_SIZE
+                "size": $LINUX_DEB_SIZE,
+                "md5": "$LINUX_DEB_MD5"
               },
               "linux-x64-rpm": {
                 "download": "${BASE_URL}/${{ env.ASSET_LINUX_RPM }}",
-                "size": $LINUX_RPM_SIZE
+                "size": $LINUX_RPM_SIZE,
+                "md5": "$LINUX_RPM_MD5"
               },
               "macos-arm64": {
                 "download": "${BASE_URL}/${{ env.ASSET_MACOS_ARM64 }}",
-                "size": $MACOS_ARM64_SIZE
+                "size": $MACOS_ARM64_SIZE,
+                "md5": "$MACOS_ARM64_MD5"
               },
               "macos-x64": {
                 "download": "${BASE_URL}/${{ env.ASSET_MACOS_X64 }}",
-                "size": $MACOS_X64_SIZE
+                "size": $MACOS_X64_SIZE,
+                "md5": "$MACOS_X64_MD5"
               }
             },
             "changeLog": "$CHANGELOG_URL"
