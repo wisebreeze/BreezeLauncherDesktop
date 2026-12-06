@@ -46,7 +46,7 @@ jobs:
           - os: windows-latest
             name: Windows x64
             rid: win-x64
-          - os: ubuntu-26.04
+          - os: ubuntu-latest
             name: Linux x64
             rid: linux-x64
           - os: macos-latest
@@ -121,7 +121,7 @@ jobs:
           key: node_modules-${{ matrix.rid }}-${{ hashFiles('BreezeLauncherPC/frontend/package-lock.json') }}
 
       # Linux: Wails v3 requires GTK >= 4.14 + WebKitGTK 6.0 for its CGO
-      # webview backend. The ubuntu-26.04 runner image does not ship
+      # webview backend. The ubuntu-latest runner image does not ship
       # libwebkitgtk-6.0-dev (and its GTK may be older than 4.14), so
       # we build inside a minimal Debian Trixie container that has only
       # what the Linux build needs.
