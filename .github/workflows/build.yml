@@ -190,12 +190,11 @@ jobs:
       # ships via the "Microsoft Visual Studio" component.
       - name: Build installer (Windows)
         if: runner.os == 'Windows'
-        working-directory: BreezeLauncherPC/assets/native/BreezeInstaller
-        shell: cmd
+        working-directory: BreezeLauncherPC/assets/installer
+        shell: bash
         run: |
-          call build.bat "..\..\..\bin\breeze.exe"
-          if errorlevel 1 exit /b 1
-          copy /Y build\BreezeInstaller.exe ..\..\..\bin\BreezeInstaller.exe
+          GOOS=windows GOARCH=amd64 go build -ldflags="-H windowsgui -s -w" -o BreezeInstaller.exe .
+          cp BreezeInstaller.exe ../../../bin/BreezeInstaller.exe
 
       - name: Build & package application
         if: runner.os != 'Windows'
