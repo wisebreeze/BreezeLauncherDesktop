@@ -111,18 +111,6 @@ jobs:
         if: runner.os != 'Linux'
         run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0
 
-      # garble obfuscates the Go binary: renames symbols, encrypts string
-      # literals, strips pclntab/moduledata paths. Without it, `strings
-      # breeze.exe` leaks every package path, function name, struct field
-      # tag, and OAuth endpoint URL. See docs/build-obfuscation.md in the
-      # source repo for the full rationale and tradeoffs.
-      #
-      # Linux skips this: garble runs inside the Docker container (where
-      # it is installed in the image build step below).
-      - name: Install garble
-        if: runner.os != 'Linux'
-        run: go install mvdan.cc/garble@v0.16.0
-
       # Cache frontend node_modules. Keyed on frontend/package-lock.json
       # hash + OS so a cache hit skips `npm install` entirely.
       - name: Cache node_modules
@@ -170,7 +158,6 @@ jobs:
                   patchelf file dpkg-dev \
                   && rm -rf /var/lib/apt/lists/*' \
               'RUN go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0' \
-              'RUN go install mvdan.cc/garble@v0.16.0' \
               | docker build -t wails-linux-ci -f - .
             docker save wails-linux-ci > /tmp/wails-linux-ci.tar
           fi
