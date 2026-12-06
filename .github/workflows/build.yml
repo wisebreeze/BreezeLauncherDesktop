@@ -96,6 +96,11 @@ jobs:
           key: go-build-${{ matrix.rid }}-${{ hashFiles('BreezeLauncherPC/go.sum') }}
           restore-keys: |
             go-build-${{ matrix.rid }}-
+        # Save even on failure: the build cache is valuable regardless of
+        # whether the final link step succeeded. A failed garble build still
+        # compiled most packages, and caching those archives saves 1-3 min
+        # on the next run.
+        if: always()
 
       # wails3 CLI embeds a Taskfile runner, so `wails3 task <name>` works
       # without a separate `task` install. setup-go already added
@@ -119,6 +124,10 @@ jobs:
         with:
           path: BreezeLauncherPC/frontend/node_modules
           key: node_modules-${{ matrix.rid }}-${{ hashFiles('BreezeLauncherPC/frontend/package-lock.json') }}
+        # Save even on failure: npm install already finished by the time the
+        # build runs, so node_modules is complete and reusable regardless of
+        # whether the subsequent build step succeeds.
+        if: always()
 
       # Linux: Wails v3 requires GTK >= 4.14 + WebKitGTK 6.0 for its CGO
       # webview backend. The ubuntu-latest runner image does not ship
@@ -132,12 +141,15 @@ jobs:
       # which CI needs (macOS/Windows build on their own runners). The
       # slim image is ~600MB vs ~1.4GB, and builds in ~8min vs ~27min.
       - name: Cache Linux build Docker image
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && always()
         id: cache-docker
         uses: actions/cache@v5
         with:
           path: /tmp/wails-linux-ci.tar
           key: wails-linux-ci
+        # Save even on failure: the Docker image build (apt-get + go install
+        # wails3) takes ~3 min and is independent of the application build.
+        # Caching it after a failed app build saves that time on retry.
 
       - name: Build Linux Docker image
         if: runner.os == 'Linux'
