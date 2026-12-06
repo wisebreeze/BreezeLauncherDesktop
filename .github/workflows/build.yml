@@ -205,6 +205,15 @@ jobs:
         working-directory: BreezeLauncherPC/assets/installer
         shell: bash
         run: |
+          # 1. Build installer frontend (separate Vite project, own package.json)
+          cd frontend
+          npm install
+          npm run build
+          cd ..
+          # 2. Compress the main app exe into payload/breeze.exe.xz (LZMA2)
+          mkdir -p payload
+          go run copy_payload.go ../../../bin/breeze.exe payload/breeze.exe.xz
+          # 3. Build the installer binary
           GOOS=windows GOARCH=amd64 go build -ldflags="-H windowsgui -s -w" -o BreezeInstaller.exe .
           cp BreezeInstaller.exe ../../../bin/BreezeInstaller.exe
 
