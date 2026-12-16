@@ -1,8 +1,8 @@
 {
   "version": "2026.12.16.1523",
-  "versionCode": 1,
+  "versionCode": 202613601523,
   "forceUpdate": false,
-  "forceUpdateBelowVersionCode": 0,
+  "forceUpdateBelowVersionCode": 202613601523,
   "platforms": {
     "windows-x64": {
       "download": "https://github.com/wisebreeze/BreezeLauncherDesktop/releases/download/2026.12.16.1523/BreezeLauncher.exe",
