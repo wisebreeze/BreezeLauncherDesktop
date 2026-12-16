@@ -1,33 +1,44 @@
 {
-  "version": "0.1.0",
+  "version": "2026.12.16.1225",
   "versionCode": 1,
   "forceUpdate": false,
   "forceUpdateBelowVersionCode": 0,
   "platforms": {
     "windows-x64": {
-      "download": "https://github.com/wisebreeze/BreezeLauncherDesktop/releases/download/artifact/BreezeLauncher.exe",
-      "size": 18332160
+      "download": "https://github.com/wisebreeze/BreezeLauncherDesktop/releases/download/2026.12.16.1225/BreezeLauncher.exe",
+      "size": 51701248,
+      "md5": "bb1bd06a54a27e1b4f8a346bac6e4ad8"
+    },
+    "windows-x64-setup": {
+      "download": "https://github.com/wisebreeze/BreezeLauncherDesktop/releases/download/2026.12.16.1225/BreezeLauncher-Setup.exe",
+      "size": 31261184,
+      "md5": "ff327845031f974e0ff4336fc9df0b35"
     },
     "linux-x64-appimage": {
-      "download": "https://github.com/wisebreeze/BreezeLauncherDesktop/releases/download/artifact/BreezeLauncher-x86_64.AppImage",
-      "size": 92198056
+      "download": "https://github.com/wisebreeze/BreezeLauncherDesktop/releases/download/2026.12.16.1225/BreezeLauncher-x86_64.AppImage",
+      "size": 102630568,
+      "md5": "cc9c5df2f8dbffd5bbc1c49aa9994fdc"
     },
     "linux-x64-deb": {
-      "download": "https://github.com/wisebreeze/BreezeLauncherDesktop/releases/download/artifact/breeze.deb",
-      "size": 6975792
+      "download": "https://github.com/wisebreeze/BreezeLauncherDesktop/releases/download/2026.12.16.1225/breeze.deb",
+      "size": 19312856,
+      "md5": "8ebc4f95071f0cbce9706276f5bdc8fb"
     },
     "linux-x64-rpm": {
-      "download": "https://github.com/wisebreeze/BreezeLauncherDesktop/releases/download/artifact/breeze.rpm",
-      "size": 7223997
-    },
-    "macos-x64": {
-      "download": "https://github.com/wisebreeze/BreezeLauncherDesktop/releases/download/artifact/BreezeLauncher-x64.dmg",
-      "size": 8093325
+      "download": "https://github.com/wisebreeze/BreezeLauncherDesktop/releases/download/2026.12.16.1225/breeze.rpm",
+      "size": 19566461,
+      "md5": "76f93dc18312590471513402f0208a9f"
     },
     "macos-arm64": {
-      "download": "https://github.com/wisebreeze/BreezeLauncherDesktop/releases/download/artifact/BreezeLauncher-arm64.dmg",
-      "size": 7468515
+      "download": "https://github.com/wisebreeze/BreezeLauncherDesktop/releases/download/2026.12.16.1225/BreezeLauncher-arm64.dmg",
+      "size": 17819618,
+      "md5": "cdce4b3a4f8420ae3d36153035dbbfe4"
+    },
+    "macos-x64": {
+      "download": "https://github.com/wisebreeze/BreezeLauncherDesktop/releases/download/2026.12.16.1225/BreezeLauncher-x64.dmg",
+      "size": 19456066,
+      "md5": "11009d7c7dd17e0a36ec6e755d6a3ed9"
     }
   },
-  "changeLog": "https://gitee.com/wisebreeze/BreezeLauncherApp/raw/main/pc/changeLog/0.1.0.md"
+  "changeLog": "https://gitee.com/wisebreeze/BreezeLauncherApp/raw/main/pc/changeLog/2026.12.16.1225.md"
 }
