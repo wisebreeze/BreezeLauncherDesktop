@@ -135,12 +135,20 @@ def _delete(path):
         return e.code
 
 
-def get_or_create_release(tag, name, body):
-    """Find an existing release by tag, or create a new one."""
+def recreate_release(tag, name, body):
+    """Delete any existing release with this tag, then create a fresh one.
+
+    Gitee's release-asset listing does not expose asset IDs, so there is
+    no way to delete individual assets by name. Recreating the release
+    clears all old assets in one shot.
+    """
     releases = _get("releases", {"page": 1, "per_page": 100})
     for r in releases:
         if r.get("tag_name") == tag:
-            return r
+            print(f"  deleting old release {tag} (id {r['id']})...")
+            _delete(f"releases/{r['id']}")
+            break
+    print(f"  creating release {tag}...")
     return _post_json("releases", {
         "tag_name": tag,
         "name": name,
@@ -150,20 +158,7 @@ def get_or_create_release(tag, name, body):
     })
 
 
-def delete_existing_asset(release_id, asset_name):
-    release = _get(f"releases/{release_id}")
-    for a in release.get("assets", []):
-        if a.get("name") == asset_name:
-            code = _delete(f"releases/{release_id}/attach_files/{a['id']}")
-            if code in (200, 204):
-                print(f"  deleted old {asset_name}")
-            return
-
-
 def upload_asset(release_id, filepath, name):
-    size = os.path.getsize(filepath)
-    print(f"Uploading {name} ({_human_size(size)})...")
-    delete_existing_asset(release_id, name)
     result = _post_file(f"releases/{release_id}/attach_files", filepath, name)
     print(f"  done: {result.get('name', name)}")
 
@@ -182,12 +177,12 @@ def main():
         return
 
     total_size = sum(os.path.getsize(f) for f in existing)
-    print(f"Ensuring release {tag} exists on Gitee...")
+    print(f"Preparing release {tag} on Gitee...")
     body = os.environ.get("GITEE_RELEASE_BODY") or (
         "Automated build artifacts from CI. The latest desktop "
         "installers are always attached to this release."
     )
-    release = get_or_create_release(tag, release_name, body)
+    release = recreate_release(tag, release_name, body)
     release_id = release["id"]
     print(f"Release id: {release_id}")
     print(f"{len(existing)} files, total {_human_size(total_size)}")
