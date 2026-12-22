@@ -302,7 +302,6 @@ jobs:
         working-directory: BreezeLauncherPC
         run: |
           shopt -s nullglob
-          : > /tmp/gitee_files.txt
           FILES=()
 
           case "${{ runner.os }}" in
@@ -385,7 +384,6 @@ jobs:
               gh release delete-asset ${{ env.ARTIFACT_RELEASE_TAG }} "$NEWNAME" --repo "${{ github.repository }}" --yes 2>/dev/null || true
               if gh release upload ${{ env.ARTIFACT_RELEASE_TAG }} "$f" --clobber --repo "${{ github.repository }}" 2>/dev/null; then
                 echo "  uploaded (attempt $attempt)"
-                echo "$f" >> /tmp/gitee_files.txt
                 break
               fi
               echo "  attempt $attempt failed, retrying in $((attempt * 5))s..."
@@ -393,41 +391,3 @@ jobs:
             done
           done
           echo "All assets uploaded."
-
-      - name: Checkout workflow repo for Gitee upload script
-        uses: actions/checkout@v5
-        with:
-          repository: ${{ github.repository }}
-          path: _ci_scripts
-          fetch-depth: 1
-
-      - name: Check Gitee connectivity
-        shell: bash
-        run: |
-          if curl -sf --max-time 15 \
-            "https://gitee.com/api/v5/user?access_token=${{ secrets.GITEE_TOKEN }}" \
-            >/dev/null 2>&1; then
-            echo "gitee_reachable=true" >> $GITHUB_ENV
-            echo "Gitee API reachable"
-          else
-            echo "gitee_reachable=false" >> $GITHUB_ENV
-            echo "::warning::Gitee API unreachable, skipping Gitee upload"
-          fi
-
-      - name: Upload assets to Gitee latest release
-        if: env.gitee_reachable == 'true'
-        timeout-minutes: 30
-        env:
-          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
-        shell: bash
-        run: |
-          if [ ! -s /tmp/gitee_files.txt ]; then
-            echo "No files to upload to Gitee"
-            exit 0
-          fi
-          mapfile -t FILES < /tmp/gitee_files.txt
-          echo "Uploading ${#FILES[@]} files to Gitee..."
-          python3 "$GITHUB_WORKSPACE/_ci_scripts/.github/scripts/upload_to_gitee.py" \
-            latest \
-            "BreezeLauncher Desktop Latest Build" \
-            "${FILES[@]}"

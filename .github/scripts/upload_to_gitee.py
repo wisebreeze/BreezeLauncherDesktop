@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Upload build assets to a Gitee rolling release.
 
-Usage: upload_to_gitee.py <tag> <name> <file> [<name> <file> ...]
+Usage: upload_to_gitee.py <tag> <release_name> <file> [<file> ...]
 Creates (or reuses) a release tagged <tag> on Gitee, deletes any
 existing assets that share a name with the new files, then uploads
 each file. Retries up to 3 times per asset.
+
+If GITEE_RELEASE_BODY is set, its contents are used as the release
+body; otherwise a default placeholder is used.
 """
 import json
 import os
@@ -123,11 +126,11 @@ def main():
         return
 
     print(f"Ensuring release {tag} exists on Gitee...")
-    release = get_or_create_release(
-        tag, release_name,
+    body = os.environ.get("GITEE_RELEASE_BODY") or (
         "Automated build artifacts from CI. The latest desktop "
-        "installers are always attached to this release.",
+        "installers are always attached to this release."
     )
+    release = get_or_create_release(tag, release_name, body)
     release_id = release["id"]
     print(f"Release id: {release_id}")
 
