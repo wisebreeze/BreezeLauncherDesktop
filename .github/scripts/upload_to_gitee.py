@@ -9,6 +9,7 @@ each file. Retries up to 3 times per asset.
 If GITEE_RELEASE_BODY is set, its contents are used as the release
 body; otherwise a default placeholder is used.
 """
+import io
 import json
 import os
 import sys
@@ -21,6 +22,51 @@ GITEE_TOKEN = os.environ["GITEE_TOKEN"]
 OWNER = "wisebreeze"
 REPO = "BreezeLauncherDesktop"
 API_BASE = f"https://gitee.com/api/v5/repos/{OWNER}/{REPO}"
+
+
+def _human_size(n):
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024:
+            return f"{n:.1f} {unit}"
+        n /= 1024
+    return f"{n:.1f} TB"
+
+
+class ProgressReader:
+    """Wrap a bytes buffer and report upload progress as it is read."""
+
+    def __init__(self, data, name):
+        self._buf = io.BytesIO(data)
+        self._total = len(data)
+        self._sent = 0
+        self._name = name
+        self._last_pct = -1
+        self._start = time.monotonic()
+
+    def read(self, size=-1):
+        chunk = self._buf.read(size)
+        if chunk:
+            self._sent += len(chunk)
+            pct = int(self._sent * 100 / self._total) if self._total else 100
+            if pct > self._last_pct:
+                self._last_pct = pct
+                elapsed = time.monotonic() - self._start
+                speed = self._sent / elapsed if elapsed > 0 else 0
+                sys.stdout.write(
+                    f"\r  {self._name}: {pct:3d}% "
+                    f"({_human_size(self._sent)}/{_human_size(self._total)}) "
+                    f"@ {_human_size(speed)}/s"
+                )
+                sys.stdout.flush()
+        return chunk
+
+    def finish(self):
+        elapsed = time.monotonic() - self._start
+        sys.stdout.write(
+            f"\r  {self._name}: 100% "
+            f"({_human_size(self._total)}) in {elapsed:.1f}s\n"
+        )
+        sys.stdout.flush()
 
 
 def _get(path, params=None):
@@ -63,12 +109,20 @@ def _post_file(path, filepath, name):
         parts.append(f.read())
     parts.append(f"\r\n--{boundary}--\r\n".encode())
     body = b"".join(parts)
+
+    reader = ProgressReader(body, name)
     req = urllib.request.Request(
-        url, data=body, method="POST",
+        url, data=reader, method="POST",
         headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
     )
-    with urllib.request.urlopen(req, timeout=600) as resp:
-        return json.loads(resp.read())
+    try:
+        with urllib.request.urlopen(req, timeout=600) as resp:
+            reader.finish()
+            return json.loads(resp.read())
+    except Exception:
+        sys.stdout.write("\n")
+        sys.stdout.flush()
+        raise
 
 
 def _delete(path):
@@ -107,9 +161,11 @@ def delete_existing_asset(release_id, asset_name):
 
 
 def upload_asset(release_id, filepath, name):
+    size = os.path.getsize(filepath)
+    print(f"Uploading {name} ({_human_size(size)})...")
     delete_existing_asset(release_id, name)
     result = _post_file(f"releases/{release_id}/attach_files", filepath, name)
-    print(f"  uploaded {name} ({os.path.getsize(filepath)} bytes)")
+    print(f"  done: {result.get('name', name)}")
 
 
 def main():
@@ -125,6 +181,7 @@ def main():
         print("No files to upload")
         return
 
+    total_size = sum(os.path.getsize(f) for f in existing)
     print(f"Ensuring release {tag} exists on Gitee...")
     body = os.environ.get("GITEE_RELEASE_BODY") or (
         "Automated build artifacts from CI. The latest desktop "
@@ -133,10 +190,11 @@ def main():
     release = get_or_create_release(tag, release_name, body)
     release_id = release["id"]
     print(f"Release id: {release_id}")
+    print(f"{len(existing)} files, total {_human_size(total_size)}")
 
-    for filepath in existing:
+    for i, filepath in enumerate(existing, 1):
         name = os.path.basename(filepath)
-        print(f"Uploading {name}...")
+        print(f"\n[{i}/{len(existing)}] {name} ({_human_size(os.path.getsize(filepath))})")
         for attempt in range(3):
             try:
                 upload_asset(release_id, filepath, name)
@@ -147,6 +205,8 @@ def main():
                     time.sleep(5 * (attempt + 1))
                 else:
                     print(f"  FAILED to upload {name}")
+
+    print("\nAll done.")
 
 
 if __name__ == "__main__":
