@@ -15,10 +15,7 @@ name: 'Release on publish'
 #   3. Compute each binary's size and regenerate config/update.json
 #      with the new version / size / download URLs / changelog URL.
 #      Commit to main.
-#   4. Sync all binaries to a Gitee release with the same tag (after
-#      checking Gitee API connectivity). Skipped with a warning if
-#      Gitee is unreachable.
-#   5. The existing sync-to-gitee.yml workflow picks up the config/
+#   4. The existing sync-to-gitee.yml workflow picks up the config/
 #      push and mirrors update.json + changeLog/*.md to Gitee.
 #
 # Tag scheme: v<version> (e.g. v0.2.0). The version name is the tag
@@ -26,7 +23,6 @@ name: 'Release on publish'
 #
 # Required secrets:
 #   GITHUB_TOKEN  - auto-provided, used for gh release / git push.
-#   GITEE_TOKEN   - Gitee personal access token for asset sync.
 
 on:
   release:
@@ -151,39 +147,6 @@ jobs:
           done
           # Mark this release as the repo's latest release.
           gh release edit "$TAG" --repo "${{ github.repository }}" --latest
-
-      - name: Check Gitee connectivity
-        shell: bash
-        run: |
-          if curl -sf --max-time 15 \
-            "https://gitee.com/api/v5/user?access_token=${{ secrets.GITEE_TOKEN }}" \
-            >/dev/null 2>&1; then
-            echo "gitee_reachable=true" >> $GITHUB_ENV
-            echo "Gitee API reachable"
-          else
-            echo "gitee_reachable=false" >> $GITHUB_ENV
-            echo "::warning::Gitee API unreachable, skipping Gitee asset sync"
-          fi
-
-      - name: Sync assets to Gitee release
-        if: env.gitee_reachable == 'true'
-        timeout-minutes: 30
-        env:
-          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
-        shell: bash
-        run: |
-          if [ ! -d /tmp/assets ] || [ -z "$(ls -A /tmp/assets 2>/dev/null)" ]; then
-            echo "No assets to sync to Gitee"
-            exit 0
-          fi
-          TAG="${{ steps.tag.outputs.tag }}"
-          VERSION="${{ steps.tag.outputs.version_name }}"
-          export GITEE_RELEASE_BODY="$(cat /tmp/changelog.md 2>/dev/null || true)"
-          echo "Syncing assets to Gitee release $TAG..."
-          python3 .github/scripts/upload_to_gitee.py \
-            "$TAG" \
-            "BreezeLauncher $VERSION" \
-            /tmp/assets/*
 
       - name: Compute asset sizes and MD5
         id: sizes
