@@ -19,6 +19,10 @@ release config (`config/`), and community files.
   workflow does this automatically (see section 2).
 - **Do not manually edit `config/changeLog/*.md` or `config/update.json`** — the
   `release-on-tag.yml` workflow regenerates them from the release body on publish.
+- **Sync every release to Gitee** after GitHub CI finishes (see section 2.7).
+- **Never leak tokens**: load credentials from env vars (`GITEE_TOKEN`,
+  `GITHUB_TOKEN`); never hard-code them in scripts, never `echo` them, never
+  write them into committed files.
 
 ## 1. Repo Layout
 
@@ -139,6 +143,65 @@ If a release must be removed (e.g. wrong version published):
    lingers and blocks re-creating the same version.
 3. Do **not** delete `config/changeLog/<version>.md` or revert `config/update.json`
    manually unless instructed; CI does not auto-clean them on release deletion.
+
+### 2.7 Sync to Gitee (manual, mandatory)
+
+After GitHub CI has finished (release has 7 assets + `config/changeLog/<version>.md`
+exists), mirror the release to **gitee.com/wisebreeze/BreezeLauncherDesktop**.
+Gitee has no Actions; the sync is done by hand via the Gitee API v5.
+
+**Token safety**: export `GITEE_TOKEN` in the shell once; reference it as
+`$GITEE_TOKEN`. Never paste the literal token into a committed script, never
+pass it on a URL query string (use the `Authorization: Bearer` header), never
+`echo` it.
+
+Steps:
+
+```bash
+export GITEE_TOKEN='<gitee personal access token>'
+
+# 1. Create the tag on Gitee (refs = branch or sha).
+curl -X POST -H "Authorization: Bearer $GITEE_TOKEN" \
+  "https://gitee.com/api/v5/repos/wisebreeze/BreezeLauncherDesktop/tags" \
+  --data-urlencode "tag_name=<version>" \
+  --data-urlencode "refs=main"
+
+# 2. Create the release with the SAME body as the GitHub release.
+curl -X POST -H "Authorization: Bearer $GITEE_TOKEN" \
+  "https://gitee.com/api/v5/repos/wisebreeze/BreezeLauncherDesktop/releases" \
+  --data-urlencode "tag_name=<version>" \
+  --data-urlencode "name=BreezeLauncher <version>" \
+  --data-urlencode "body=<changelog markdown, identical to GitHub>" \
+  --data-urlencode "prerelease=false" \
+  --data-urlencode "target_commitish=main"
+#   -> note the returned release id.
+
+# 3. Upload each asset (7 files) to the Gitee release.
+REL_ID=<gitee release id>
+for f in breeze.deb breeze.rpm BreezeLauncher-arm64.dmg \
+         BreezeLauncher-Setup.exe BreezeLauncher-x64.dmg \
+         BreezeLauncher-x86_64.AppImage BreezeLauncher.exe; do
+  curl -X POST -H "Authorization: Bearer $GITEE_TOKEN" \
+    "https://gitee.com/api/v5/repos/wisebreeze/BreezeLauncherDesktop/releases/$REL_ID/attach_files" \
+    -F "file=@/path/to/$f"
+done
+```
+
+**Asset source**: download the 7 binaries from the GitHub `artifact` rolling
+release (or reuse the local copies cached during section 2.1). Do not download
+from the versioned GitHub release — those URLs are rate-limited for anonymous
+clients; the `artifact` release uses the same binaries.
+
+**Body**: must be byte-identical to the GitHub release body so the two mirrors
+show the same changelog.
+
+**Verification**: after upload, the Gitee release page should list 7 assets and
+the tag should exist. Gitee download URLs follow
+`https://gitee.com/wisebreeze/BreezeLauncherDesktop/releases/download/<version>/<asset>`.
+
+**Deleting a release on Gitee**: delete the release (API
+`DELETE /releases/{id}`) and the tag (API `DELETE /repos/{owner}/{repo}/tags/{tag}`)
+when removing a version from both mirrors.
 
 ## 3. Version Scheme
 
