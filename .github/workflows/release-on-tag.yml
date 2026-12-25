@@ -196,6 +196,31 @@ jobs:
           BASE_URL="https://github.com/${REPO}/releases/download/${TAG}"
           CHANGELOG_URL="https://gitee.com/wisebreeze/BreezeLauncherApp/raw/main/pc/changeLog/${VERSION}.md"
 
+          # Derive versionCode from the version string using the same
+          # yyyymmddhhmm encoding as the launcher's updater (semver fallback
+          # for legacy tags).
+          VERSION_CODE=$(python3 -c '
+import sys
+parts = sys.argv[1].strip().split(".")
+code = 0
+if len(parts) >= 4:
+    try:
+        y, m, d, hm = (int(p.strip()) for p in parts[:4])
+        if 1000 <= y <= 9999 and 1 <= m <= 12 and 1 <= d <= 31 and 0 <= hm <= 2359:
+            code = y * 100_000_000 + m * 1_000_000 + d * 10_000 + hm
+    except ValueError:
+        pass
+if code == 0:
+    for i, w in enumerate((10000, 100, 1)):
+        if i < len(parts):
+            try:
+                n = min(max(int(parts[i].strip()), 0), 99)
+            except ValueError:
+                n = 0
+            code += n * w
+print(code)
+' "$VERSION")
+
           # Preserve forceUpdate / forceUpdateBelowVersionCode from the
           # existing update.json if present (so a release does not
           # silently clear a force-update floor). Default to false / 0.
@@ -204,6 +229,25 @@ jobs:
           if [ -f config/update.json ]; then
             FORCE_UPDATE=$(python3 -c "import json;print(str(json.load(open('config/update.json')).get('forceUpdate', False)).lower())" 2>/dev/null || echo "false")
             FORCE_BELOW=$(python3 -c "import json;print(json.load(open('config/update.json')).get('forceUpdateBelowVersionCode', 0))" 2>/dev/null || echo "0")
+          fi
+          # A force floor must be a legal yyyymmddhhmm code and must not
+          # exceed the version being released; bogus hand-written values
+          # would otherwise be inherited by every subsequent release.
+          if [[ ! "$FORCE_BELOW" =~ ^[0-9]+$ ]]; then
+            FORCE_BELOW=0
+          fi
+          if [ "$FORCE_BELOW" -gt 0 ]; then
+            FLOOR_VALID=$(python3 -c '
+import sys
+c = int(sys.argv[1])
+y, m, d, hm = c // 100_000_000, (c // 1_000_000) % 100, (c // 10_000) % 100, c % 10_000
+ok = 1000 <= y <= 9999 and 1 <= m <= 12 and 1 <= d <= 31 and 0 <= hm <= 2359 and c <= int(sys.argv[2])
+print("1" if ok else "0")
+' "$FORCE_BELOW" "$VERSION_CODE")
+            if [ "$FLOOR_VALID" != "1" ]; then
+              echo "::warning::Invalid forceUpdateBelowVersionCode=$FORCE_BELOW (release versionCode=$VERSION_CODE); resetting to 0"
+              FORCE_BELOW=0
+            fi
           fi
 
           WIN_PORTABLE_SIZE="${{ steps.sizes.outputs.win_portable }}"
@@ -224,7 +268,7 @@ jobs:
           cat > config/update.json <<EOF
           {
             "version": "$VERSION",
-            "versionCode": 1,
+            "versionCode": $VERSION_CODE,
             "forceUpdate": $FORCE_UPDATE,
             "forceUpdateBelowVersionCode": $FORCE_BELOW,
             "platforms": {
