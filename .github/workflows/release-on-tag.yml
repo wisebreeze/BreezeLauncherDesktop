@@ -17,12 +17,18 @@ name: 'Release on publish'
 #      Commit to main.
 #   4. The existing sync-to-gitee.yml workflow picks up the config/
 #      push and mirrors update.json + changeLog/*.md to Gitee.
+#   5. Create a Gitee release on BreezeLauncherDesktop (same tag) with
+#      the changelog body. The binaries are NOT attached by this
+#      workflow — they are uploaded manually by the maintainer (or an
+#      AI agent) right after the workflow finishes (see AGENTS.md 2.7).
 #
 # Tag scheme: v<version> (e.g. v0.2.0). The version name is the tag
 # without the leading 'v'.
 #
 # Required secrets:
 #   GITHUB_TOKEN  - auto-provided, used for gh release / git push.
+#   GITEE_TOKEN   - Gitee PAT (projects scope), used to create the
+#                   Gitee release shell (changelog body only).
 
 on:
   release:
@@ -43,6 +49,7 @@ concurrency:
 
 env:
   ARTIFACT_RELEASE_TAG: artifact
+  GITEE_RELEASE_REPO: wisebreeze/BreezeLauncherDesktop
   # Asset names on the artifact rolling release (set by build.yml).
   ASSET_WINDOWS_PORTABLE: BreezeLauncher.exe
   ASSET_WINDOWS_SETUP: BreezeLauncher-Setup.exe
@@ -338,6 +345,66 @@ jobs:
           git push origin HEAD:main
           echo "Pushed manifest to main"
 
+      - name: Create Gitee release (changelog only, no binaries)
+        # Mirrors the release body to a Gitee release on
+        # BreezeLauncherDesktop (same tag). The binaries are intentionally
+        # NOT attached here — they are uploaded manually right after this
+        # workflow finishes (see AGENTS.md 2.7).
+        continue-on-error: true
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITEE_RELEASE_REPO: ${{ env.GITEE_RELEASE_REPO }}
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
+          RELEASE_NAME: BreezeLauncher ${{ steps.tag.outputs.version_name }}
+        run: |
+          if [ -z "$GITEE_TOKEN" ]; then
+            echo "::error::GITEE_TOKEN secret is not set."
+            exit 1
+          fi
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.parse
+          token = os.environ['GITEE_TOKEN']
+          repo = os.environ['GITEE_RELEASE_REPO']
+          tag = os.environ['RELEASE_TAG']
+          name = os.environ['RELEASE_NAME']
+          with open('config/changeLog/' + os.environ['RELEASE_TAG'].lstrip('v') + '.md') as f:
+              body = f.read().rstrip() + '\n'
+          base = f"https://gitee.com/api/v5/repos/{repo}"
+          fields = {
+              'access_token': token,
+              'tag_name': tag,
+              'name': name,
+              'body': body,
+              'target_commitish': 'main',
+              'prerelease': 'false',
+          }
+          # Idempotent: if the release already exists (re-runs / re-dispatch),
+          # PATCH its body; otherwise create it.
+          existing = None
+          try:
+              req = urllib.request.Request(f"{base}/releases/tags/{tag}?access_token={token}")
+              with urllib.request.urlopen(req) as resp:
+                  existing = json.loads(resp.read())
+          except urllib.error.HTTPError as e:
+              if e.code != 404:
+                  raise
+          if existing and existing.get('id'):
+              rid = existing['id']
+              data = urllib.parse.urlencode(fields).encode()
+              req = urllib.request.Request(f"{base}/releases/{rid}", data=data, method='PATCH')
+              with urllib.request.urlopen(req) as resp:
+                  d = json.loads(resp.read())
+              print(f"Updated Gitee release id={d.get('id')} tag={d.get('tag_name')}")
+          else:
+              data = urllib.parse.urlencode(fields).encode()
+              req = urllib.request.Request(f"{base}/releases", data=data, method='POST')
+              with urllib.request.urlopen(req) as resp:
+                  d = json.loads(resp.read())
+              print(f"Created Gitee release id={d.get('id')} tag={d.get('tag_name')}")
+          print(f"URL: https://gitee.com/{repo}/releases/tag/{tag}")
+          print("NOTE: binaries must be uploaded manually to this Gitee release.")
+          PY
+
       - name: Summary
         if: always()
         run: |
@@ -360,3 +427,4 @@ jobs:
           echo "### Manifest" >> $GITHUB_STEP_SUMMARY
           echo "- Gitee manifest: https://gitee.com/wisebreeze/BreezeLauncherApp/raw/main/pc/update.json" >> $GITHUB_STEP_SUMMARY
           echo "- Gitee changelog: https://gitee.com/wisebreeze/BreezeLauncherApp/raw/main/pc/changeLog/${{ steps.tag.outputs.version_name }}.md" >> $GITHUB_STEP_SUMMARY
+          echo "- Gitee release: https://gitee.com/${{ env.GITEE_RELEASE_REPO }}/releases/tag/${{ steps.tag.outputs.tag }} (binaries uploaded manually)" >> $GITHUB_STEP_SUMMARY

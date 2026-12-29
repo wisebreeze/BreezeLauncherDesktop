@@ -16,10 +16,12 @@ release config (`config/`), and community files.
 - Agent: no fluff, no long thinking; stop and report after ≤2 retries on failure.
 - Git identity: `wisebreeze <109904206+wisebreeze@users.noreply.github.com>`.
 - **Do not manually download/upload installer assets** — the `release-on-tag.yml`
-  workflow does this automatically (see section 2).
+  workflow attaches binaries to the GitHub release automatically (see section 2).
 - **Do not manually edit `config/changeLog/*.md` or `config/update.json`** — the
   `release-on-tag.yml` workflow regenerates them from the release body on publish.
-- **Sync every release to Gitee** after GitHub CI finishes (see section 2.7).
+- **Upload binaries to the Gitee release after CI finishes** — the workflow
+  creates the Gitee release shell (tag + changelog body) automatically, but the
+  7 binaries must be uploaded manually (see section 2.7).
 - **Never leak tokens**: load credentials from env vars (`GITEE_TOKEN`,
   `GITHUB_TOKEN`); never hard-code them in scripts, never `echo` them, never
   write them into committed files.
@@ -144,40 +146,41 @@ If a release must be removed (e.g. wrong version published):
 3. Do **not** delete `config/changeLog/<version>.md` or revert `config/update.json`
    manually unless instructed; CI does not auto-clean them on release deletion.
 
-### 2.7 Sync to Gitee (manual, mandatory)
+### 2.7 Sync to Gitee (binaries manual, release shell automatic)
 
-After GitHub CI has finished (release has 7 assets + `config/changeLog/<version>.md`
-exists), mirror the release to **gitee.com/wisebreeze/BreezeLauncherDesktop**.
-Gitee has no Actions; the sync is done by hand via the Gitee API v5.
+The release workflow now does two Gitee things automatically when it
+finishes:
 
-**Token safety**: export `GITEE_TOKEN` in the shell once; reference it as
-`$GITEE_TOKEN`. Never paste the literal token into a committed script, never
-pass it on a URL query string (use the `Authorization: Bearer` header), never
-`echo` it.
+- **Mirrors `config/`** to the Gitee `BreezeLauncherApp` repo
+  (`pc/update.json` + `pc/changeLog/*.md`) via `sync-to-gitee.yml`.
+- **Creates a Gitee release** on `wisebreeze/BreezeLauncherDesktop`
+  (same tag as GitHub) and fills its body with the bilingual changelog.
 
-Steps:
+It does **not** attach the 7 binaries to that Gitee release. Gitee caps a
+single release attachment at 100 MB and uploads from GitHub Actions are
+slow (~150 KB/s), so the binaries are uploaded manually by the
+maintainer (or an AI agent) right after the workflow finishes.
+
+After the GitHub release workflow finishes, do this manually:
+
+1. Download the 7 binaries from the GitHub `artifact` rolling release
+   (or reuse the local copies cached during section 2.1). Do not download
+   from the versioned GitHub release — those URLs are rate-limited for
+   anonymous clients; the `artifact` release uses the same binaries.
+2. The Gitee release on `wisebreeze/BreezeLauncherDesktop` with tag
+   `<version>` already exists (created by the workflow with the changelog
+   body). Look up its release id.
+3. Upload each asset (7 files) to the Gitee release.
 
 ```bash
 export GITEE_TOKEN='<gitee personal access token>'
 
-# 1. Create the tag on Gitee (refs = branch or sha).
-curl -X POST -H "Authorization: Bearer $GITEE_TOKEN" \
-  "https://gitee.com/api/v5/repos/wisebreeze/BreezeLauncherDesktop/tags" \
-  --data-urlencode "tag_name=<version>" \
-  --data-urlencode "refs=main"
+# Look up the release id the workflow just created.
+REL_ID=$(curl -s -H "Authorization: Bearer $GITEE_TOKEN" \
+  "https://gitee.com/api/v5/repos/wisebreeze/BreezeLauncherDesktop/releases/tags/<version>" \
+  | python3 -c "import json,sys;print(json.load(sys.stdin)['id'])")
 
-# 2. Create the release with the SAME body as the GitHub release.
-curl -X POST -H "Authorization: Bearer $GITEE_TOKEN" \
-  "https://gitee.com/api/v5/repos/wisebreeze/BreezeLauncherDesktop/releases" \
-  --data-urlencode "tag_name=<version>" \
-  --data-urlencode "name=BreezeLauncher <version>" \
-  --data-urlencode "body=<changelog markdown, identical to GitHub>" \
-  --data-urlencode "prerelease=false" \
-  --data-urlencode "target_commitish=main"
-#   -> note the returned release id.
-
-# 3. Upload each asset (7 files) to the Gitee release.
-REL_ID=<gitee release id>
+# Upload each asset (7 files) to the Gitee release.
 for f in breeze.deb breeze.rpm BreezeLauncher-arm64.dmg \
          BreezeLauncher-Setup.exe BreezeLauncher-x64.dmg \
          BreezeLauncher-x86_64.AppImage BreezeLauncher.exe; do
@@ -187,13 +190,13 @@ for f in breeze.deb breeze.rpm BreezeLauncher-arm64.dmg \
 done
 ```
 
-**Asset source**: download the 7 binaries from the GitHub `artifact` rolling
-release (or reuse the local copies cached during section 2.1). Do not download
-from the versioned GitHub release — those URLs are rate-limited for anonymous
-clients; the `artifact` release uses the same binaries.
+**Token safety**: export `GITEE_TOKEN` in the shell once; reference it as
+`$GITEE_TOKEN`. Never paste the literal token into a committed script, never
+pass it on a URL query string (use the `Authorization: Bearer` header), never
+`echo` it.
 
-**Body**: must be byte-identical to the GitHub release body so the two mirrors
-show the same changelog.
+**Body**: the workflow already fills the Gitee release body with the same
+changelog as the GitHub release, so the two mirrors show identical notes.
 
 **Verification**: after upload, the Gitee release page should list 7 assets and
 the tag should exist. Gitee download URLs follow
@@ -217,4 +220,6 @@ when removing a version from both mirrors.
   webhook when PC repo is pushed) and `workflow_dispatch`.
 - Windows CI shell must be `shell: bash` (PowerShell does not expand `${VAR}`).
 - `release-on-tag.yml` uses `GITHUB_TOKEN` (auto-provided) for `gh release` /
-  `git push`; no extra secrets needed.
+  `git push`, and `GITEE_TOKEN` (Gitee PAT, `projects` scope) to create the
+  Gitee release shell with the changelog body. The 7 binaries are uploaded
+  to that Gitee release manually after the workflow finishes (section 2.7).
