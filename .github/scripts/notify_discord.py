@@ -60,6 +60,7 @@ def main() -> int:
         return 1
 
     english = extract_english(body)
+    english = english.rstrip() + "\n\n**Download**: https://launcher.cubevisage.top"
 
     # Discord embed description limit: 4096 chars
     if len(english) > 4090:
