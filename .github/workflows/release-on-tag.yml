@@ -345,7 +345,7 @@ jobs:
           git push origin HEAD:main
           echo "Pushed manifest to main"
 
-      - name: Create Gitee release (changelog only, no binaries)
+      - name: Create Gitee release
         # Mirrors the release body to a Gitee release on
         # BreezeLauncherDesktop (same tag). The binaries are intentionally
         # NOT attached here — they are uploaded manually right after this
