@@ -26,9 +26,10 @@ name: 'Release on publish'
 # without the leading 'v'.
 #
 # Required secrets:
-#   GITHUB_TOKEN  - auto-provided, used for gh release / git push.
-#   GITEE_TOKEN   - Gitee PAT (projects scope), used to create the
-#                   Gitee release shell (changelog body only).
+#   GITHUB_TOKEN         - auto-provided, used for gh release / git push.
+#   GITEE_TOKEN          - Gitee PAT (projects scope), used to create the
+#                          Gitee release shell (changelog body only).
+#   DISCORD_APP_WEBHOOK  - Discord webhook URL for the desktop release channel.
 
 on:
   release:
@@ -404,6 +405,17 @@ jobs:
           print(f"URL: https://gitee.com/{repo}/releases/tag/{tag}")
           print("NOTE: binaries must be uploaded manually to this Gitee release.")
           PY
+
+      - name: Notify Discord
+        # Posts the English section of the release body to the CubeVisage
+        # Discord server's desktop channel as a markdown embed.
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_APP_WEBHOOK }}
+          CHANGELOG_FILE: /tmp/changelog.md
+          VERSION_NAME: ${{ steps.tag.outputs.version_name }}
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
+          RELEASE_URL: https://github.com/${{ github.repository }}/releases/tag/${{ steps.tag.outputs.tag }}
+        run: python3 .github/scripts/notify_discord.py
 
       - name: Summary
         if: always()

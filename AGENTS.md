@@ -220,6 +220,8 @@ when removing a version from both mirrors.
   webhook when PC repo is pushed) and `workflow_dispatch`.
 - Windows CI shell must be `shell: bash` (PowerShell does not expand `${VAR}`).
 - `release-on-tag.yml` uses `GITHUB_TOKEN` (auto-provided) for `gh release` /
-  `git push`, and `GITEE_TOKEN` (Gitee PAT, `projects` scope) to create the
-  Gitee release shell with the changelog body. The 7 binaries are uploaded
-  to that Gitee release manually after the workflow finishes (section 2.7).
+  `git push`, `GITEE_TOKEN` (Gitee PAT, `projects` scope) to create the
+  Gitee release shell with the changelog body, and `DISCORD_APP_WEBHOOK`
+  (Discord webhook URL) to post the English changelog to the desktop
+  release channel. The 7 binaries are uploaded to that Gitee release
+  manually after the workflow finishes (section 2.7).
